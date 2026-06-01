@@ -87,16 +87,6 @@ is faithful (right element, right size) before generating any code.
 shotspec annotate shot.spec.json --out shot.annotated.png
 ```
 
-### `scaffold` — geometry-exact HTML
-Emits an absolute-positioned `#screen` where every element sits at its **measured**
-position/size/fill/radius/shadow, with `{{text:N}}` and `<!--{{icon:N}}-->`
-placeholders. Size and spacing match by construction; you only fill text copy,
-inline-SVG icons, and the font.
-
-```sh
-shotspec scaffold shot.spec.json --out index.html
-```
-
 ### `diff` — quantitative verification
 Score a render against the original and rank the worst regions, so the build
 loop is numeric, not visual.
@@ -138,10 +128,19 @@ tolerance — plus `guess_scale` units and a render-vs-itself diff of `0.00`.
 ## Recommended pipeline
 
 `tile` → read tiles (text + icon identity) → `spec` (measure) → `annotate`
-(verify, re-spec with tuned flags if needed) → `scaffold` (geometry-exact HTML)
-→ fill text/icons/font → render → `diff` → fix the worst regions → repeat (**cap at
-~6 passes**; stop early once a pass gains < 0.3 / the residual is only glyph-edge/avatar/
-icon font-substitution floor). Because the scaffold is built from measured boxes,
-**colors, sizes, and spacing match by construction**; the residual floor is font
-substitution (the real font usually isn't redistributable) and approximated icons.
-The `/shotspec` Claude skill automates the whole loop.
+(verify the overlay; re-spec with tuned flags if needed). The spec is the product —
+**measured ground truth for every element's geometry, color, and type.**
+
+What you build from it depends on the project:
+
+- **With a design system** (component library + tokens): reconcile the measurements
+  with it — map each element to a real component and snap each measured value to the
+  nearest token, so the output is idiomatic, interactive code (real inputs, buttons,
+  nav) rather than divs. The design system is the source of truth for final values;
+  the measurements identify the component/variant and flag where the mock diverges.
+- **Without one**: render the measured spec however you like and use `diff` against
+  the original as a numeric check (residual floor is font substitution + approximated
+  icons, which aren't fixable from a raster).
+
+The `shotspec` Claude skill (`skill/SKILL.md`) drives this — defaulting to the
+design-system reconciliation when one is present.

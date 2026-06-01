@@ -87,7 +87,7 @@ cm = shotspec.region_mode(img, 60, 90, 200, 200)
 check("region_mode card fill", shotspec.color_dist(cm, (212, 223, 246)) < 10,
       f"got {shotspec.hexstr(cm)}")
 
-# ---- integration: spec / annotate / scaffold / diff ------------------------
+# ---- integration: spec / annotate / diff -----------------------------------
 print("integration: spec")
 sample = os.path.join(SAMPLES, "sample1.png")
 spec_path = os.path.join(SAMPLES, "sample1.spec.json")
@@ -143,16 +143,10 @@ if stack_top:
     check("short box height ~40 (not merged down the column)",
           abs(stack_top[0]["bbox"][3] - 40) <= 14, f"got {stack_top[0]['bbox'][3]}")
 
-print("integration: annotate / scaffold / diff")
+print("integration: annotate / diff")
 r = run("annotate", spec_path, "--out", os.path.join(SAMPLES, "sample1.annotated.png"))
 check("annotate exits 0", r.returncode == 0, r.stderr.strip())
 check("annotated png exists", os.path.exists(os.path.join(SAMPLES, "sample1.annotated.png")))
-
-scaf = os.path.join(SAMPLES, "sample1.scaffold.html")
-r = run("scaffold", spec_path, "--out", scaf)
-check("scaffold exits 0", r.returncode == 0, r.stderr.strip())
-html = open(scaf).read()
-check("scaffold has #screen 800px", "#screen" in html and "width:800" in html)
 
 r = run("diff", sample, sample)
 check("diff identity == 0.00", "0.00/100" in r.stdout, r.stdout.strip())

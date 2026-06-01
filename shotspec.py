@@ -1,21 +1,19 @@
 #!/usr/bin/env python3
 """
-shotspec — turn any screenshot into a measured design spec, then into a
-geometry-exact HTML scaffold.
+shotspec — turn any screenshot into a measured design spec.
 
 The problem: when a vision model `Read`s a screenshot it is downscaled
 (~1568px long edge) and perceived holistically, so exact colors, sizes,
 radii, spacing and soft details are lost — and the model eyeballs whatever
-it didn't measure. shotspec replaces impression with measurement.
+it didn't measure. shotspec replaces impression with measurement, so a
+rebuild is driven by the spec (reconciled against a design system, or used
+as ground truth) instead of guesswork.
 
   tile      slice into full-res tiles (+ coord map) so text/objects can be
             read without downscale loss.
   spec      recursively segment the image into a tree of objects and measure
             each one (bbox, fill, radius, border, shadow, text metrics) -> JSON.
-  annotate  draw the measured boxes back onto the image -> verify the spec
-            BEFORE building anything.
-  scaffold  emit absolute-positioned HTML from the spec, so size & spacing
-            match by construction; you fill text + icon SVGs + font.
+  annotate  draw the measured boxes back onto the image -> verify the spec.
   diff      pixel-diff a render vs the original, score it, rank worst regions.
   color     region-mode color sampling at a point.
 
@@ -779,80 +777,6 @@ def cmd_annotate(args):
     print(f"annotated overlay -> {out}  ({spec['object_count']} boxes)")
 
 
-# ------------------------------------------------------------------- scaffold
-def cmd_scaffold(args):
-    spec = json.load(open(args.spec))
-    W, H = spec["size_pt"]
-    lines = []
-
-    def emit(nodes, parent):
-        # children are positioned RELATIVE to their container (CSS absolute is
-        # relative to the nearest positioned ancestor, which is the parent div)
-        pox, poy, pw, _ = parent["bbox_pt"] if parent else (0, 0, W, H)
-        for n in nodes:
-            x, y, w, h = n["bbox_pt"]
-            rx, ry = round(x - pox, 1), round(y - poy, 1)
-            if n["kind"] == "text":
-                al = n.get("align", "left")
-                st = ["position:absolute", f"top:{ry}px",
-                      f"font-size:{n.get('font_pt', 12)}px",
-                      f"color:{n.get('color', '#000')}", "line-height:1.2"]
-                if al == "center":
-                    st += ["left:0", "right:0", "text-align:center"]
-                elif al == "right":
-                    st += ["left:0", f"right:{round(pw - (rx + w), 1)}px",
-                           "text-align:right"]
-                else:
-                    st += [f"left:{rx}px", "white-space:nowrap"]
-                lines.append(f'<div data-id="{n["id"]}" data-kind="text" '
-                             f'data-align="{al}" style="{";".join(st)}">'
-                             f'{{{{text:{n["id"]}}}}}</div>')
-                continue
-            st = ["position:absolute", f"left:{rx}px", f"top:{ry}px",
-                  f"width:{w}px", f"height:{h}px", "box-sizing:border-box"]
-            if n["kind"] in ("icon", "glyph", "shape"):
-                if n["kind"] != "icon":
-                    st.append(f"background:{n.get('fill', 'transparent')}")
-                lines.append(f'<div data-id="{n["id"]}" data-kind="{n["kind"]}" '
-                             f'style="{";".join(st)}"><!--{{{{icon:{n["id"]}}}}}--></div>')
-            else:  # container shape
-                if "fill" in n:
-                    st.append(f"background:{n['fill']}")
-                if "radius_pt" in n:
-                    st.append(f"border-radius:{n['radius_pt']}px")
-                elif n["kind"] == "circle":
-                    st.append("border-radius:50%")
-                if "border" in n:
-                    st.append(f"border:1px solid {n['border']}")
-                if n.get("shadow") or n.get("from_border_scan"):
-                    st.append("box-shadow:0 1px 3px rgba(20,20,15,0.06)")
-                lines.append(f'<div data-id="{n["id"]}" data-kind="{n["kind"]}" '
-                             f'style="{";".join(st)}">')
-                emit(n.get("children", []), n)
-                lines.append("</div>")
-
-    emit(spec["tree"], None)
-    body = "\n".join(lines)
-    html = f"""<!doctype html><html><head><meta charset="utf-8">
-<style>
-* {{ margin:0; box-sizing:border-box; }}
-body {{ font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text',Inter,sans-serif; }}
-#screen {{ position:relative; width:{W}px; height:{H}px;
-           background:{spec['background']}; overflow:hidden; }}
-</style></head><body>
-<!-- shotspec scaffold: every box is at its MEASURED position/size.
-     Replace {{{{text:N}}}} with the real copy (from tiles) and
-     {{{{icon:N}}}} comments with inline SVG sized to the box.
-     Do NOT move/resize boxes — geometry is measured ground truth. -->
-<div id="screen">
-{body}
-</div></body></html>"""
-    out = args.out or (os.path.splitext(args.spec)[0] + ".scaffold.html")
-    with open(out, "w") as f:
-        f.write(html)
-    print(f"scaffold -> {out}  (viewport {W}x{H}pt; fill text + icon placeholders)")
-
-
 # ----------------------------------------------------------------------- diff
 def cmd_diff(args):
     a = Image.open(args.original).convert("RGB")
@@ -936,9 +860,6 @@ def main():
 
     a = sub.add_parser("annotate"); a.add_argument("spec"); a.add_argument("--out")
     a.set_defaults(func=cmd_annotate)
-
-    sc = sub.add_parser("scaffold"); sc.add_argument("spec"); sc.add_argument("--out")
-    sc.set_defaults(func=cmd_scaffold)
 
     d = sub.add_parser("diff"); d.add_argument("original"); d.add_argument("render")
     d.add_argument("--out"); d.add_argument("--grid", type=int, default=12)
